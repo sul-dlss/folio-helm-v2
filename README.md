@@ -11,7 +11,7 @@
 <p align="center">
   <div align="center">
     <a href="https://kubernetes.io/releases/download/">
-    <img src="https://img.shields.io/badge/K8S-1.29+-blue?style=for-the-badge" alt="K8S 1.29+" />
+    <img src="https://img.shields.io/badge/K8S-1.22+-blue?style=for-the-badge" alt="K8S 1.22+" />
     </a>&nbsp;
     <a href="https://github.com/folio-org/folio-helm-v2/LICENSE">
     <img src="https://img.shields.io/badge/License-Apache_2.0-green?style=for-the-badge" alt="License Apache-2.0" />
@@ -99,13 +99,22 @@ This approach ensures seamless deployments and maintenance of the FOLIO project 
 
 Please DO NOT forget to increase the Chart version if changes were made.
 
-After merging Pull Request to the master branch the
-job https://jenkins-aws.indexdata.com/job/folioRancher/job/folioDevOpsTools/job/indexFolioHelmCharts/
-will run, package and index chart in Nexus automatically.
+After a Pull Request is merged to the master branch, the changed charts are packaged and published to Nexus by
+the Jenkins job that runs the `Jenkinsfile` of this repository. The job is started manually; its parameters:
+
+- `HELM_BRANCH`: branch of this repository to package the charts from, selected from the list of its branches;
+  `folio-helm-v2` accepts charts from `master` only
+- `HELM_NEXUS_REPOSITORY`: `folio-helm-v2` or `folio-helm-v2-test`
+- `INDEX_ALL`: publish every chart; `CHARTS`: publish the listed charts; neither: the charts changed by the last commit
+- `DRY_RUN`: package the charts without uploading them
+
+The job runs `scripts/index-charts.sh`, which can also be run locally (`scripts/index-charts.sh --help`). A chart
+version that is already in Nexus is skipped, so bump `version` in `Chart.yaml` to publish a change. Chart dependencies
+must be `file://` ones.
 
 ## Prerequisites
 
-- Kubernetes 1.29+ (sidecar containers are rendered as [native sidecars](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/))
+- Kubernetes 1.22+ (1.29+ if any `sidecarContainers.NAME.native` is true)
 - Helm 3.10+
 
 ## Getting started
@@ -311,15 +320,22 @@ The init container runs to completion before the sidecar containers start, so it
 
 ### Sidecar containers
 
-Sidecars are rendered as Kubernetes [native sidecars](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/):
-`initContainers` entries with `restartPolicy: Always`, after any other init containers. The module container starts only
-after the sidecar's startup probe passes, and on shutdown the sidecar is stopped only after the module container has exited.
-This requires Kubernetes 1.29+.
+If `sidecarContainers.NAME.native` is true, the sidecar is rendered as a Kubernetes
+[native sidecar](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/): an `initContainers` entry with
+`restartPolicy: Always`, after any other init containers. The module container starts only after the sidecar's startup
+probe passes, and on shutdown the sidecar is stopped only after the module container has exited. This requires
+Kubernetes 1.29+. Otherwise the sidecar is rendered as a regular container next to the module container.
+
+When `native` is true, a custom `startupProbe` or `livenessProbe` must not depend on the module container, e.g. by
+checking the sidecar's readiness or health endpoint. Such a startup probe never passes, because the module doesn't start
+until it does, and such a liveness probe restarts the sidecar while the module is still starting. A `readinessProbe`
+may depend on the module container, because it only affects whether the pod is ready, not when the module starts.
 
 | Name                                         | Description                                                                                                                                                                                                            | Common value                                         |
 |----------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------|
 | `sidecarContainers.NAME`                     | The section provides sidecar information.	                                                                                                                                                                             | `eureka`                                             |
-| `sidecarContainers.NAME.enabled`             | If it is true a native sidecar container will be added to the module pod.                                                                                                                                              | `false`                                              |
+| `sidecarContainers.NAME.enabled`             | If it is true an additional container will be added to the module pod.                                                                                                                                                 | `false`                                              |
+| `sidecarContainers.NAME.native`              | If it is true the sidecar is rendered as a native sidecar (Kubernetes 1.29+). Values can use templates, as in `enabled`.                                                                                               | `false`                                              |
 | `sidecarContainers.NAME.name`                | A container name to be used as sidecar name. If it is not provided section name is utilized.                                                                                                                           | 'sidecar'                                            |
 | `sidecarContainers.NAME.image.repository`    | Sidecar container image location.                                                                                                                                                                                      |                                                      |
 | `sidecarContainers.NAME.image.tag`           | Sidecar container image tag.                                                                                                                                                                                           | `latest`                                             |
@@ -328,7 +344,7 @@ This requires Kubernetes 1.29+.
 | `sidecarContainers.NAME.ports.port`          | Sidecar container TCP port number in the pod to listen on.                                                                                                                                                             | `8082`                                               |
 | `sidecarContainers.NAME.ports.containerPort` | Sidecar container TCP port number to be exposed via the service.                                                                                                                                                       | `8082`                                               |
 | `sidecarContainers.NAME.resources`           | Sidecar resource section.                                                                                                                                                                                              | `limits:    memory: 96Mi   requests:   memory: 64Mi` |
-| `sidecarContainers.NAME.startupProbe`        | Sidecar startup probe. The module container doesn't start until it passes. Defaults to a TCP check on the first sidecar port every 5s, for up to 5 minutes.                                                           | `tcpSocket: {port: 8082}  periodSeconds: 5  failureThreshold: 60` |
+| `sidecarContainers.NAME.startupProbe`        | Sidecar startup probe (OPTIONAL). When `native` is true, the module container doesn't start until it passes, and it defaults to a TCP check on the first sidecar port every 5s, for up to 5 minutes.                 | `tcpSocket: {port: 8082}  periodSeconds: 5  failureThreshold: 60` |
 | `sidecarContainers.NAME.readinessProbe`      | Sidecar readiness probe (OPTIONAL). Rendered only when set.                                                                                                                                                            |                                                      |
 | `sidecarContainers.NAME.livenessProbe`       | Sidecar liveness probe (OPTIONAL). Rendered only when set.                                                                                                                                                             |                                                      |
 | `sidecarContainers.NAME.envVars`             | Adds env variables to sidecar container via this section. These vars have to be defined only directly in the Chart. ATTENTION: Don't pass these values during values file because it will override the defined values. | []                                                   |
