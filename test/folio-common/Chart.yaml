@@ -1,0 +1,11 @@
+apiVersion: v2
+name: folio-common-test
+description: Test chart for the folio-common library chart's helm-unittest suites. It lives outside charts/, so it's never published.
+type: application
+version: 0.0.0
+appVersion: "1.0.0"
+
+dependencies:
+- name: folio-common
+  version: 0.3.x
+  repository: file://../../charts/folio-common

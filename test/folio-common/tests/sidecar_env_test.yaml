@@ -1,0 +1,74 @@
+suite: folio-common sidecar env
+templates:
+  - templates/application.yaml
+release:
+  name: mod-test
+tests:
+  # Local change: upstream folio-org#240 removed MOD_USERS_KEYCLOAK_URL. folio-module-sidecar reads it
+  # until 4.0.5 (folio-module-sidecar#403). Remove this test with the env var once we're on 4.0.5+.
+  - it: sets MOD_USERS_KEYCLOAK_URL from the eureka-common secret (regular container)
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: MOD_USERS_KEYCLOAK_URL
+            valueFrom:
+              secretKeyRef:
+                name: eureka-common
+                key: MOD_USERS_KEYCLOAK_URL
+
+  - it: sets MOD_USERS_KEYCLOAK_URL from the eureka-common secret (native sidecar)
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      sidecarContainers.eureka.native: true
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: MOD_USERS_KEYCLOAK_URL
+            valueFrom:
+              secretKeyRef:
+                name: eureka-common
+                key: MOD_USERS_KEYCLOAK_URL
+
+  # Local change (sul-dlss/folio-helm-v2#20): a larger body size for every module.
+  - it: sets QUARKUS_HTTP_LIMITS_MAX_BODY_SIZE to 204800k
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: QUARKUS_HTTP_LIMITS_MAX_BODY_SIZE
+            value: "204800k"
+
+  - it: appends extraEnvVars after the common env
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      sidecarContainers.eureka.native: true
+      sidecarContainers.eureka.extraEnvVars:
+        - name: KC_JWKS_BASE_URL
+          value: http://keycloak:8080
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: KC_JWKS_BASE_URL
+            value: http://keycloak:8080
+      - equal:
+          path: spec.template.spec.initContainers[0].env[-1].name
+          value: KC_JWKS_BASE_URL
