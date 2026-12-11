@@ -1,0 +1,57 @@
+name: Chart CI
+
+# Checks charts on every PR to gh-pages, including upstream merges, before the charts are published
+# by package.yaml. workflow_dispatch lints every chart.
+on:
+  pull_request:
+    branches:
+      - gh-pages
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: helm lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Uses the runner's preinstalled Helm, as package.yaml does.
+      - name: Helm version
+        run: helm version
+
+      - name: Lint charts
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: .github/scripts/lint-charts.sh $BASE
+
+  unittest:
+    name: helm unittest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Helm version
+        run: helm version
+
+      - name: Install helm-unittest
+        run: |
+          # Helm 4 needs --verify=false for plugins without provenance; Helm 3 has no such flag.
+          verify=""
+          if helm plugin install --help | grep -q -- '--verify'; then verify="--verify=false"; fi
+          helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.2.1 $verify
+
+      - name: Run folio-common unit tests
+        run: |
+          helm dependency update test/folio-common
+          helm unittest test/folio-common

@@ -1,0 +1,147 @@
+suite: folio-common sidecar placement (opt-in native sidecars)
+templates:
+  - templates/application.yaml
+release:
+  name: mod-test
+tests:
+  - it: renders the sidecar as a regular container when native is unset (upstream's default)
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: sidecar
+      - notExists:
+          path: spec.template.spec.containers[1].restartPolicy
+      - notExists:
+          path: spec.template.spec.containers[1].startupProbe
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: renders the sidecar as a native sidecar when native is true
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      sidecarContainers.eureka.native: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: folio-common-test
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 1
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: sidecar
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.initContainers[0].startupProbe
+          value:
+            tcpSocket:
+              port: 8082
+            periodSeconds: 5
+            failureThreshold: 60
+
+  - it: uses a custom startupProbe instead of the native default
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      sidecarContainers.eureka.native: true
+      sidecarContainers.eureka.startupProbe:
+        httpGet:
+          path: /admin/health
+          port: 8082
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].startupProbe
+          value:
+            httpGet:
+              path: /admin/health
+              port: 8082
+
+  - it: puts the native sidecar after the init container
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      sidecarContainers.eureka.native: true
+      initContainer.enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 2
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: folio-common-test-init
+      - notExists:
+          path: spec.template.spec.initContainers[0].restartPolicy
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: sidecar
+      - equal:
+          path: spec.template.spec.initContainers[1].restartPolicy
+          value: Always
+
+  - it: keeps the sidecar a regular container next to an init container when native is unset
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      initContainer.enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 1
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: folio-common-test-init
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: sidecar
+
+  - it: renders native from a template value
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      nativeSidecars: true
+      sidecarContainers.eureka.native: "{{ .Values.nativeSidecars }}"
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: sidecar
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+
+  - it: renders no sidecar when eureka is disabled, even with native true
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: false
+      sidecarContainers.eureka.native: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - notExists:
+          path: spec.template.spec.initContainers

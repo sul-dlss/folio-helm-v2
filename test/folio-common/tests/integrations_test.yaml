@@ -1,0 +1,94 @@
+suite: folio-common integrations
+templates:
+  - templates/application.yaml
+release:
+  name: mod-test
+tests:
+  - it: loads an existing secret for an enabled integration
+    set:
+      integrations.db.existingSecret: db-credentials
+      integrations.kafka.existingSecret: kafka-credentials
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: db-credentials
+            - secretRef:
+                name: kafka-credentials
+
+  - it: loads the chart's own secret when an enabled integration has no existingSecret
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: mod-test-folio-common-test-db
+            - secretRef:
+                name: mod-test-folio-common-test-kafka
+
+  - it: renders a Secret for an enabled integration with no existingSecret
+    asserts:
+      - containsDocument:
+          kind: Secret
+          apiVersion: v1
+          name: mod-test-folio-common-test-db
+          any: true
+      - containsDocument:
+          kind: Secret
+          apiVersion: v1
+          name: mod-test-folio-common-test-kafka
+          any: true
+
+  - it: renders no Secret for an integration with an existingSecret
+    set:
+      integrations.db.existingSecret: db-credentials
+      integrations.kafka.existingSecret: kafka-credentials
+    asserts:
+      - hasDocuments:
+          count: 0
+        documentSelector:
+          path: kind
+          value: Secret
+          skipEmptyTemplates: true
+
+  - it: leaves out a disabled integration
+    set:
+      integrations.db.enabled: false
+      integrations.kafka.existingSecret: kafka-credentials
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: kafka-credentials
+
+  - it: lists extraEnvVarsSecrets first, without duplicating a secret
+    set:
+      extraEnvVarsSecrets:
+        - db-credentials
+        - eureka-common
+      integrations.db.existingSecret: db-credentials
+      integrations.kafka.existingSecret: kafka-credentials
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: db-credentials
+            - secretRef:
+                name: eureka-common
+            - secretRef:
+                name: kafka-credentials

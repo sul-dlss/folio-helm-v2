@@ -26,7 +26,7 @@ spec:
       {{- with .Values.podSecurityContext }}
       securityContext: {{ toYaml . | nindent 8 }}
       {{- end }}
-      {{- if or (and .Values.jmx .Values.jmx.enabled) (and .Values.initContainer .Values.initContainer.enabled) (include "folio-common.sidecar.anyEnabled" .) }}
+      {{- if or (and .Values.jmx .Values.jmx.enabled) (and .Values.initContainer .Values.initContainer.enabled) (include "folio-common.sidecar.anyNative" .) }}
       initContainers:
       {{- if and .Values.jmx .Values.jmx.enabled }}
         - name: download-jmx-agent
@@ -73,7 +73,7 @@ spec:
       {{- end }}
       {{- end }}
         {{- range .Values.sidecarContainers }}
-        {{- if eq (include "folio-common.tplvalues.render" (dict "value" .enabled "context" $)) "true" }}
+        {{- if and (eq (include "folio-common.tplvalues.render" (dict "value" .enabled "context" $)) "true") (include "folio-common.sidecar.isNative" (dict "sidecar" . "global" $)) }}
         {{- include "folio-common.sidecar" (dict "sidecar" . "global" $)  | nindent 8 }}
         {{- end }}
         {{- end }}
@@ -133,6 +133,11 @@ spec:
               mountPath: {{ .Values.jmx.agentPath }}/prometheus-jmx-config.yaml
               subPath: prometheus-jmx-config.yaml
           {{- end }}
+        {{- range .Values.sidecarContainers }}
+        {{- if and (eq (include "folio-common.tplvalues.render" (dict "value" .enabled "context" $)) "true") (not (include "folio-common.sidecar.isNative" (dict "sidecar" . "global" $))) }}
+        {{- include "folio-common.sidecar" (dict "sidecar" . "global" $)  | nindent 8 }}
+        {{- end }}
+        {{- end }}
       volumes:
       {{- include "folio-common.volumes" . | indent 8}}
       {{- if and .Values.extraVolumes (eq (include "folio-common.list.hasAnyEnabled" .Values.extraVolumes) "true") }}

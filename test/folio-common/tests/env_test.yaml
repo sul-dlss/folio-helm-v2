@@ -1,0 +1,94 @@
+suite: folio-common module container env
+templates:
+  - templates/application.yaml
+release:
+  name: mod-test
+tests:
+  - it: renders envVars, then extraEnvVars, then MODULE_VERSION and JAVA_OPTIONS
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      image.tag: 19.2.2
+      envVars:
+        - name: FOO
+          value: foo
+      extraEnvVars:
+        - name: BAR
+          value: bar
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: FOO
+              value: foo
+            - name: BAR
+              value: bar
+            - name: MODULE_VERSION
+              value: 19.2.2
+            - name: JAVA_OPTIONS
+              value: -XX:MaxRAMPercentage=75.0
+
+  - it: renders templates in extraEnvVars
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      extraEnvVars:
+        - name: RELEASE
+          value: "{{ .Release.Name }}"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RELEASE
+            value: mod-test
+
+  - it: adds eureka env vars only when eureka is enabled
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: true
+      eureka.extraEnvVars:
+        - name: EUREKA_ONLY
+          value: "yes"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: EUREKA_ONLY
+            value: "yes"
+
+  - it: leaves out eureka env vars when eureka is disabled
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      eureka.enabled: false
+      eureka.extraEnvVars:
+        - name: EUREKA_ONLY
+          value: "yes"
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: EUREKA_ONLY
+            value: "yes"
+
+  - it: joins javaOpts and extraJavaOpts into JAVA_OPTIONS
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      javaOpts:
+        - -Xss1m
+      extraJavaOpts:
+        - -XX:MaxRAMPercentage=66.0
+        - -Dlog_level=DEBUG
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JAVA_OPTIONS
+            value: -Xss1m -XX:MaxRAMPercentage=66.0 -Dlog_level=DEBUG

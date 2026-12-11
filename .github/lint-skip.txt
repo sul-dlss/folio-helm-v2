@@ -1,0 +1,4 @@
+# Charts that .github/scripts/lint-charts.sh skips: they already fail helm lint on gh-pages,
+# and we don't deploy them. Fixing them would add conflicts with upstream.
+edge-sftp   # templates/NOTES.txt: no template "folio-common.fullname" (it uses the common chart)
+ldp         # templates/application.yaml: invalid YAML document separator
